@@ -1,6 +1,6 @@
 {
   "name": "@galaxy-stack/orbit-throttler",
-  "version": "0.1.6",
+  "version": "0.1.10",
   "description": "Rate limiting module for Orbit framework",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -9,20 +9,22 @@
     "build": "bun build ./src/index.ts --outdir ./dist --target bun --packages external",
     "dev": "bun --watch src/index.ts",
     "typecheck": "tsc --noEmit",
+    "build:types": "bash scripts/build-types.sh",
     "changeset": "changeset"
   },
   "dependencies": {
-    "@galaxy-stack/orbit-core": "^0.1.4"
+    "@galaxy-stack/orbit-core": "^0.2.0"
   },
   "devDependencies": {
     "typescript": "^5.0.0",
     "reflect-metadata": "^0.2.2",
-    "@changesets/cli": "^2.27.0"
+    "@changesets/cli": "^2.27.0",
+    "@types/bun": "latest"
   },
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
     }
   },
   "license": "MIT",
@@ -38,7 +40,7 @@
     "url": "git+https://github.com/galaxy-orbit/orbit-throttler.git"
   },
   "bugs": {
-    "url": "https://github.com/galaxy-orbit/orbit/issues"
+    "url": "https://github.com/galaxy-orbit/orbit-cli/issues"
   },
   "homepage": "https://galaxy-orbit-framework.vercel.app"
 }
