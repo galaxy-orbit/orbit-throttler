@@ -9,6 +9,8 @@ export interface ThrottlerRedisOptions {
   keyPrefix?: string;
   /** Optional `redis://[:password@]host:port[/db]` URL. Explicit host/port/password/db win when set. */
   url?: string;
+  /** Per-command timeout in milliseconds (default 5000). */
+  commandTimeoutMs?: number;
 }
 
 export interface ParsedRedisUrl {
@@ -40,6 +42,7 @@ export function parseRedisUrl(url: string | undefined): ParsedRedisUrl | null {
 
 export class ThrottlerRedisStorage implements ThrottlerStorage {
   private client: any = null;
+  private connecting: Promise<void> | null = null;
   private readonly options: ThrottlerRedisOptions;
   private readonly keyPrefix: string;
   private readonly parser = new RespParser();
@@ -49,7 +52,7 @@ export class ThrottlerRedisStorage implements ThrottlerStorage {
   constructor(options: ThrottlerRedisOptions = {}) {
     this.options = options;
     this.keyPrefix = options.keyPrefix || 'throttler:';
-    this.timeoutMs = (options as any).commandTimeoutMs ?? 5000;
+    this.timeoutMs = options.commandTimeoutMs ?? 5000;
   }
 
   private connectionTarget(): { hostname: string; port: number; password?: string; db?: number } {
@@ -65,31 +68,46 @@ export class ThrottlerRedisStorage implements ThrottlerStorage {
   async connect(): Promise<void> {
     if (this.client) return;
     const target = this.connectionTarget();
+    let socketRef: any = null;
     const socket = await Bun.connect({
       hostname: target.hostname,
       port: target.port,
       socket: {
         data: (_socket, data) => {
+          // Ignore frames from a socket that was replaced by a reconnect.
+          if (socketRef && this.client !== socketRef) return;
           this.handleData(data);
         },
         error: (_socket, error) => {
+          if (socketRef && this.client !== socketRef) return;
           this.failPending(error instanceof Error ? error : new Error(String(error)));
         },
         close: () => {
+          // A stale socket closing after a reconnect must not tear down the new client.
+          if (socketRef && this.client !== socketRef) return;
           this.client = null;
+          this.parser.reset();
           this.failPending(new Error('Redis connection closed'));
         },
       },
     });
 
+    socketRef = socket;
     this.client = socket;
+    this.parser.reset();
 
-    if (target.password) {
-      await this.sendCommand('AUTH', target.password);
-    }
+    try {
+      if (target.password) {
+        await this.sendCommand('AUTH', target.password);
+      }
 
-    if (target.db) {
-      await this.sendCommand('SELECT', String(target.db));
+      if (target.db) {
+        await this.sendCommand('SELECT', String(target.db));
+      }
+    } catch (error) {
+      // AUTH/SELECT failure must not leave a half-configured client cached.
+      await this.disconnect();
+      throw error;
     }
   }
 
@@ -121,7 +139,21 @@ export class ThrottlerRedisStorage implements ThrottlerStorage {
     }
   }
 
+  /** Connect once, coalescing concurrent first commands onto the same connect attempt. */
+  private async ensureConnected(): Promise<void> {
+    if (this.client) return;
+    if (!this.connecting) {
+      this.connecting = this.connect().finally(() => {
+        this.connecting = null;
+      });
+    }
+    await this.connecting;
+  }
+
   private async sendCommand(...args: string[]): Promise<any> {
+    if (!this.client) {
+      await this.ensureConnected();
+    }
     if (!this.client) {
       throw new Error('Redis not connected');
     }
@@ -171,8 +203,13 @@ export class ThrottlerRedisStorage implements ThrottlerStorage {
     }
 
     let ttlRemaining: number = await this.sendCommand('TTL', prefixedKey);
-    if (typeof ttlRemaining !== 'number' || ttlRemaining < 0) {
-      // Key vanished or has no expiry (e.g. EXPIRE raced/failed): fall back to the window.
+    if (ttlRemaining === -1) {
+      // The key exists without an expiry (e.g. EXPIRE was lost after INCR).
+      // Self-heal so counters cannot linger forever.
+      await this.sendCommand('EXPIRE', prefixedKey, String(ttl));
+      ttlRemaining = ttl;
+    } else if (typeof ttlRemaining !== 'number' || ttlRemaining < 0) {
+      // Key vanished between INCR and TTL: fall back to the window.
       ttlRemaining = ttl;
     }
     const now = Date.now();
@@ -210,6 +247,12 @@ export class ThrottlerRedisStorage implements ThrottlerStorage {
 
   async reset(key: string): Promise<void> {
     await this.sendCommand('DEL', this.prefixKey(key));
+  }
+
+  /** PING the server (connects if needed). Useful for health checks and live test gating. */
+  async ping(): Promise<string> {
+    const result = await this.sendCommand('PING');
+    return typeof result === 'string' ? result : String(result);
   }
 
   async disconnect(): Promise<void> {

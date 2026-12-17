@@ -3,6 +3,7 @@ import type { ThrottlerModuleOptions, ThrottlerStorage } from './interfaces/thro
 import { ThrottlerGuard } from './guards/throttler.guard';
 import { ThrottlerMemoryStorage } from './storage/memory.storage';
 import { THROTTLER_GUARD, THROTTLER_OPTIONS, THROTTLER_STORAGE } from './constants';
+import { normalizeThrottlerOptions } from './throttler-options';
 
 export { THROTTLER_GUARD, THROTTLER_OPTIONS, THROTTLER_STORAGE };
 
@@ -14,6 +15,8 @@ export interface ThrottlerAsyncOptions {
 
 export class ThrottlerModule {
   static forRoot(options: ThrottlerModuleOptions): DynamicModule {
+    // Fail fast on invalid configuration (bad limits/ttls/names/storage).
+    normalizeThrottlerOptions(options);
     return {
       module: ThrottlerModule,
       global: true,
