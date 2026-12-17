@@ -2,10 +2,9 @@ import type { DynamicModule } from '@galaxy-stack/orbit-core';
 import type { ThrottlerModuleOptions, ThrottlerStorage } from './interfaces/throttler.interface';
 import { ThrottlerGuard } from './guards/throttler.guard';
 import { ThrottlerMemoryStorage } from './storage/memory.storage';
+import { THROTTLER_GUARD, THROTTLER_OPTIONS, THROTTLER_STORAGE } from './constants';
 
-export const THROTTLER_OPTIONS = Symbol('THROTTLER_OPTIONS');
-export const THROTTLER_GUARD = Symbol('THROTTLER_GUARD');
-export const THROTTLER_STORAGE = Symbol('THROTTLER_STORAGE');
+export { THROTTLER_GUARD, THROTTLER_OPTIONS, THROTTLER_STORAGE };
 
 export interface ThrottlerAsyncOptions {
   imports?: any[];

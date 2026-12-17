@@ -11,14 +11,16 @@ export class ThrottlerMemoryStorage implements ThrottlerStorage {
 
   constructor(cleanupIntervalMs: number = 60000) {
     this.cleanupInterval = setInterval(() => this.cleanup(), cleanupIntervalMs);
+    // Do not keep the process alive because of the cleanup timer.
+    (this.cleanupInterval as any)?.unref?.();
   }
 
   async increment(key: string, ttl: number): Promise<ThrottlerStorageRecord> {
     const now = Date.now();
     const ttlMs = ttl * 1000;
-    
+
     let entry = this.storage.get(key);
-    
+
     if (!entry || now > entry.expiresAt) {
       entry = {
         totalHits: 1,
@@ -27,9 +29,9 @@ export class ThrottlerMemoryStorage implements ThrottlerStorage {
     } else {
       entry.totalHits++;
     }
-    
+
     this.storage.set(key, entry);
-    
+
     return {
       totalHits: entry.totalHits,
       expiresAt: entry.expiresAt,
@@ -40,18 +42,18 @@ export class ThrottlerMemoryStorage implements ThrottlerStorage {
 
   async get(key: string): Promise<ThrottlerStorageRecord | undefined> {
     const entry = this.storage.get(key);
-    
+
     if (!entry) {
       return undefined;
     }
-    
+
     const now = Date.now();
-    
+
     if (now > entry.expiresAt) {
       this.storage.delete(key);
       return undefined;
     }
-    
+
     return {
       totalHits: entry.totalHits,
       expiresAt: entry.expiresAt,
@@ -64,7 +66,8 @@ export class ThrottlerMemoryStorage implements ThrottlerStorage {
     this.storage.delete(key);
   }
 
-  private cleanup(): void {
+  /** Remove expired entries. Exposed so applications/tests can reclaim memory deterministically. */
+  cleanup(): void {
     const now = Date.now();
     for (const [key, entry] of this.storage.entries()) {
       if (now > entry.expiresAt) {

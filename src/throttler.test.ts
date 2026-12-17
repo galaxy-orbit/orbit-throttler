@@ -1,3 +1,4 @@
+import { HttpException } from '@galaxy-stack/orbit-core';
 import { describe, test, expect } from 'bun:test';
 import 'reflect-metadata';
 import { ThrottlerMemoryStorage } from './storage/memory.storage';
@@ -100,6 +101,8 @@ describe('ThrottlerGuard', () => {
       await guard.canActivate(makeContext(() => {}, request));
       throw new Error('should have thrown');
     } catch (e: any) {
+      expect(e).toBeInstanceOf(HttpException);
+      expect(e.getStatus()).toBe(429);
       expect(e.statusCode).toBe(429);
       expect(e.retryAfter).toBeGreaterThan(0);
     }
